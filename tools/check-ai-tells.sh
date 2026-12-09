@@ -72,7 +72,7 @@ echo ""
 
 # ── Negative parallelisms ─────────────────────────────────────────────────────
 flag "NEGATIVE PARALLELISM (period form)" \
-  "[Tt]hat's not .\+\. [Tt]hat's\|[Tt]his isn't .\+\. [Ii]t's\|[Ii]t's not .\+\. [Ii]t's\|[Nn]ot .\+\. [Ii]t's\|wasn't .\+\. [Ii]t was\|wasn't .\+\. [Tt]hat was\|weren't .\+\. [Tt]hey were\|didn't .\+\. [Ii]t was\|wasn't about .\+\. [Ii]t was"
+  "[Tt]hat's not .\+\. [Tt]hat's\|isn't [^.]\+\. [Ii]t's\|aren't [^.]\+\. [Tt]hey're\|[Ii]t's not .\+\. [Ii]t's\|[Nn]ot .\+\. [Ii]t's\|wasn't .\+\. [Ii]t was\|wasn't .\+\. [Tt]hat was\|weren't .\+\. [Tt]hey were\|didn't .\+\. [Ii]t was\|wasn't about .\+\. [Ii]t was"
 
 flag "NEGATIVE PARALLELISM (em dash form)" \
   "^Not .\+ —\|[.] Not .\+ —\|[Ii]t's not .\+ —"
