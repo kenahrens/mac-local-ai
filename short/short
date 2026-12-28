@@ -25,7 +25,7 @@
 set -euo pipefail
 
 OMLX_URL="${OMLX_URL:-http://127.0.0.1:38010/v1}"
-OMLX_MODEL="${OMLX_MODEL:-Qwen3.8-27B-4bit}"
+OMLX_MODEL="${OMLX_MODEL:-Qwen4-35B-A3B-4bit}"
 NUM_CLIPS="${NUM_CLIPS:-3}"
 # Whisper model for the single transcription pass. large-v3 punctuates far more
 # reliably than turbo; sentence-ending punctuation (.!?) is what the boundary
@@ -536,7 +536,7 @@ CRITICAL RULES:
 - Each clip MUST start at a boundary marked START_OK — these begin a new sentence after sentence-ending punctuation
 - Boundaries marked end_only may ONLY be used as clip END points — they fall mid-sentence (after conjunctions like and/but/so)
 - Each clip MUST end at one of the NATURAL BOUNDARY timestamps listed above (START_OK or end_only are both fine for ends)
-- Use the boundary timestamps EXACTLY as shown (MM:SS.ss format → convert to HH:MM:SS)
+- Copy each boundary timestamp exactly as shown in MM:SS.ss format, including the decimal point
 - These boundaries are where the speaker naturally paused — cutting here sounds clean
 - Each clip must work as a STANDALONE piece — someone watching with no context should understand it
 - Prefer segments that start with a hook (a question, bold claim, surprising statement)
@@ -555,8 +555,8 @@ Return exactly this JSON structure:
 [
   {
     "title": "short descriptive title for the clip",
-    "start": "HH:MM:SS",
-    "end": "HH:MM:SS",
+    "start": "MM:SS.ss",
+    "end": "MM:SS.ss",
     "hook": "why this segment works as a standalone Short"
   }
 ]
@@ -598,9 +598,28 @@ fi
 # Strip markdown fences and thinking tags
 ALL_CLIPS_JSON=$(echo "$AI_CONTENT" | sed 's/^```json//;s/^```//;s/```$//;' | sed '/<think>/,/<\/think>/d' | tr -d '\n' | grep -o '\[.*\]')
 
-if ! echo "$ALL_CLIPS_JSON" | jq empty 2>/dev/null; then
-  echo "Error: AI returned invalid JSON"
-  echo "$AI_CONTENT"
+# Only score clips whose timestamps match the measured word boundaries.
+if ! ALL_CLIPS_JSON=$(python3 - "$TMPDIR/boundaries.json" "$ALL_CLIPS_JSON" <<'PYEOF'
+import json, sys
+
+with open(sys.argv[1]) as f:
+    boundaries = json.load(f)
+times = {f"{int(b['time'] // 60):02d}:{b['time'] % 60:05.2f}": b for b in boundaries}
+clips = []
+for clip in json.loads(sys.argv[2]):
+    if not isinstance(clip, dict) or not all(isinstance(clip.get(k), str) for k in ("start", "end", "title")):
+        continue
+    start, end = times.get(clip["start"]), times.get(clip["end"])
+    if not start or not start["start_ok"] or not end:
+        continue
+    if 20 <= round(end["time"] - start["time"], 2) <= 60:
+        clips.append(clip)
+if not clips:
+    sys.exit("No 20-60 second clips matched the supplied boundaries.")
+print(json.dumps(clips))
+PYEOF
+); then
+  echo "Error: AI returned no valid clips"
   exit 1
 fi
 
@@ -639,23 +658,17 @@ for i in $(seq 0 $((ALL_COUNT - 1))); do
   START_SECS=$(echo "$C_START" | awk -F: '{if(NF==3) print ($1*3600)+($2*60)+$3; else print ($1*60)+$2}')
   END_SECS=$(echo "$C_END" | awk -F: '{if(NF==3) print ($1*3600)+($2*60)+$3; else print ($1*60)+$2}')
 
-  # Pull lines from the SRT that fall within this time range
-  CLIP_TEXT=$(python3 -c "
-import re, sys
-lines = open('$SRT').read()
-# Parse SRT timecodes and text
-blocks = re.split(r'\n\n+', lines.strip())
-result = []
-for block in blocks:
-    m = re.search(r'(\d{2}):(\d{2}):(\d{2})[.,](\d+)\s*-->\s*(\d{2}):(\d{2}):(\d{2})', block)
-    if not m: continue
-    t = int(m.group(1))*3600 + int(m.group(2))*60 + int(m.group(3))
-    text_lines = block.split('\n')
-    text = ' '.join(l for l in text_lines[2:] if l.strip())
-    if t >= $START_SECS and t <= $END_SECS and text:
-        result.append(text)
-print(' '.join(result))
-" 2>/dev/null)
+  # An SRT segment can straddle a clip boundary.
+  CLIP_TEXT=$(python3 - "$FULL_JSON" "$START_SECS" "$END_SECS" <<'PYEOF'
+import json, sys
+
+with open(sys.argv[1]) as f:
+    segments = json.load(f)["segments"]
+start, end = map(float, sys.argv[2:])
+print(" ".join(w["word"].strip() for seg in segments for w in seg.get("words", [])
+               if start <= round(w["start"], 2) < end))
+PYEOF
+)
 
   if [[ -z "$CLIP_TEXT" ]]; then
     CLIP_TEXT="$TITLE"
@@ -745,12 +758,7 @@ for i in $(seq 0 $((CLIP_COUNT - 1))); do
   START=$(echo "$CLIPS_JSON" | jq -r ".[$i].start")
   END=$(echo "$CLIPS_JSON" | jq -r ".[$i].end")
 
-  # Snap to exact word onsets. The selector returns whole-second timestamps (the
-  # prompt converts MM:SS.ss -> HH:MM:SS, dropping the decimals), so a clip can
-  # begin ~0.5s before the first word — opening on room noise or a breath. Snap
-  # the start to the first word's onset and the end to the last word's tail (+pad)
-  # so clips start and end cleanly on speech, regardless of what Whisper labelled
-  # the silence as.
+  # Trim silence around the selected word boundaries.
   START_RAW=$(echo "$START" | awk -F: '{if(NF==3) printf "%.3f",($1*3600)+($2*60)+$3; else printf "%.3f",($1*60)+$2}')
   END_RAW=$(echo "$END" | awk -F: '{if(NF==3) printf "%.3f",($1*3600)+($2*60)+$3; else printf "%.3f",($1*60)+$2}')
   read -r START END < <(python3 -c "

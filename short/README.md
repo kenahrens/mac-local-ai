@@ -11,7 +11,7 @@ short <video.mp4> --clips 3    # flat video, ask for 3 clips
 
 1. Extract layers from a Tella `.zip` export if present (camera + screen), else use the flat video.
 2. Transcribe the full video with Whisper `large-v3`, word-level timing.
-3. A local LLM proposes candidate clips from the transcript.
+3. Qwen4-35B-A3B-4bit proposes clips from the transcript. The selector checks that each clip uses the supplied timestamps, starts at a sentence boundary and lasts 20 to 60 seconds. Set `OMLX_MODEL` to change the selector.
 4. A cheap local LLM judges each candidate on hook / standalone-ness / completeness (transcript only, no rendering — fast).
 5. Top N clips get extracted, re-transcribed, vision-guided cropped to vertical, stacked, and captioned.
 

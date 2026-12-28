@@ -15,7 +15,7 @@ Most of this is glue around other people's open source. The engines are theirs. 
 
 ## What I run (M5, 128GB)
 
-- **[oMLX](https://github.com/jundot/omlx)** — OpenAI-compatible server for MLX models. I picked it over `mlx_lm.server` and FastMLX for one reason: a paged SSD KV-cache. A repeated prompt prefix restores from disk instead of recomputing, so time-to-first-token on long contexts drops from tens of seconds to a couple. Default model is a 27B Qwen; there's a 0.5B around for smoke tests.
+- **[oMLX](https://github.com/jundot/omlx)** — OpenAI-compatible server for MLX models. I picked it over `mlx_lm.server` and FastMLX for one reason: a paged SSD KV-cache. A repeated prompt prefix restores from disk instead of recomputing, so time-to-first-token on long contexts drops from tens of seconds to a couple. The `short` command uses Qwen4-35B-A3B-4bit to select clips. Set `OMLX_MODEL` to use another model.
 - **[VoiceInk](https://github.com/Beingpax/VoiceInk)** — on-device voice-to-text (whisper.cpp, large-v3). On a machine this capable there's no reason to send my microphone to someone's cloud.
 
 ## License
